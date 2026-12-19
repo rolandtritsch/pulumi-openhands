@@ -87,6 +87,24 @@ task_role_exec_policy = aws.iam.RolePolicy(
     }),
 )
 
+# Required because the EFS volume's authorization_config sets iam=ENABLED
+# (needed to use the access point in src/storage.py).
+task_role_efs_policy = aws.iam.RolePolicy(
+    "openhands-ecs-task-efs-policy",
+    role=task_role.id,
+    policy=pulumi.Output.all(storage.filesystem.arn, storage.access_point.arn).apply(
+        lambda args: json.dumps({
+            "Version": "2012-10-17",
+            "Statement": [{
+                "Effect": "Allow",
+                "Action": ["elasticfilesystem:ClientMount", "elasticfilesystem:ClientWrite"],
+                "Resource": args[0],
+                "Condition": {"StringEquals": {"elasticfilesystem:AccessPointArn": args[1]}},
+            }],
+        })
+    ),
+)
+
 
 def _render_container_definitions(args: dict) -> str:
     container_secrets = [
@@ -160,8 +178,11 @@ task_definition = aws.ecs.TaskDefinition(
         "name": "openhands-data",
         "efs_volume_configuration": {
             "file_system_id": storage.filesystem.id,
-            "root_directory": "/",
             "transit_encryption": "ENABLED",
+            "authorization_config": {
+                "access_point_id": storage.access_point.id,
+                "iam": "ENABLED",
+            },
         },
     }],
     tags={"Name": "openhands-task"},

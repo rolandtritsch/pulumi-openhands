@@ -134,6 +134,23 @@ record into a zone it doesn't manage the lifecycle of. Same reasoning as
 deliberately **not** shared with `pulumi-paperclip`'s RDS for the same
 decoupling reason.
 
+### EFS access point: required for the uid 10001 container user
+
+The container runs as non-root uid/gid 10001 (the "openhands" user, per the
+Dockerfile). A bare EFS root mount is owned by uid 0 and isn't writable by
+that user — confirmed in practice: the first deploy crash-looped with
+`ERROR: Persistence directory is not writable: /home/openhands/.openhands`
+/ `mktemp: ... Permission denied`, the same uid-mismatch class of failure
+Azure's AzureFile mount needed `uid=1000,gid=1000`-equivalent options for.
+`src/storage.py`'s `aws.efs.AccessPoint` sets POSIX ownership
+(`posix_user`/`root_directory.creation_info`) to 10001:10001 and
+`src/compute.py` references it via
+`efs_volume_configuration.authorization_config` with `iam: "ENABLED"` —
+which in turn requires the task role grant in `compute.py`
+(`task_role_efs_policy`, `elasticfilesystem:ClientMount`/`ClientWrite`
+scoped to that access point ARN). Don't revert to a bare `root_directory`
+mount without re-adding one of these two fixes.
+
 ### Verify: EFS and the automation workspace directory
 
 `src/compute.py` mounts the EFS volume at `/home/openhands/.openhands` and
