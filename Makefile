@@ -11,3 +11,7 @@ test: ## Run unit tests
 .PHONY: up
 up: ## Deploy the stack
 	pulumi up --yes
+
+.PHONY: configure-llm
+configure-llm: ## Configure the active LLM profile (OpenRouter DeepSeek V4 Flash by default)
+	./scripts/configure-llm.sh

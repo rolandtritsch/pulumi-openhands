@@ -11,6 +11,8 @@ pulumi-openhands/
 ├── pyproject.toml       # Python dependencies
 ├── openhands.py         # Entry point and stack outputs
 ├── Makefile             # Operator and verification commands
+├── scripts/
+│   └── configure-llm.sh  # Replays the active-LLM-profile API call (not Pulumi-managed)
 ├── tests/                # Config validation tests
 └── src/
     ├── config.py         # Pulumi configuration
@@ -76,7 +78,30 @@ OpenHands' Profile UI handles that post-deploy, same as the Azure deployment.
 Unlike `pulumi-paperclip` (which layers its own encrypted-vault master key on
 top of the two Secrets Manager entries), OpenHands has no equivalent
 app-level secrets provider. The two Secrets Manager entries here are the
-entire secret surface.
+entire secret surface Pulumi itself manages — see the next section for the
+one secret that's deliberately outside that surface.
+
+## LLM profile configuration is not Pulumi-managed
+
+`openrouter_api_key` (`pulumi config set --secret`) and
+`scripts/configure-llm.sh` exist because OpenHands has no env-var path for
+pre-seeding an LLM profile — profiles live in its own Postgres-backed
+settings (`/api/profiles`), not in the container's environment, so there is
+no `compute.py` env var or Secrets Manager entry to add here. `pulumi up`
+never touches the LLM profile; running `make configure-llm` is a separate,
+manual step. It's idempotent (safe to re-run) and must be re-run after every
+fresh deploy, after an EFS/RDS teardown + recreate (the profile lives in the
+automation DB and/or `/home/openhands/.openhands`, both of which are wiped
+by `database_generation`/`allow_data_replacement`-driven replacement), or
+whenever the OpenRouter key rotates.
+
+The script validates before saving (`POST .../validate` fires a real 1-token
+completion), so a bad model ID or revoked key fails loudly instead of
+silently saving a broken profile. If OpenRouter renames/retires
+`deepseek/deepseek-v4-flash`, re-check the live catalog
+(`curl https://openrouter.ai/api/v1/models`) rather than guessing an alias —
+the `~`-prefixed `-latest` aliases shown there are not valid model IDs for
+API calls, only doc/UI labels.
 
 ## Access control: IP allowlist, not OIDC
 

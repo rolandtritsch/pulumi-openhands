@@ -35,7 +35,14 @@ pulumi config set aws:region eu-west-1
 
 `AUTOMATION_DB_URL` and `LOCAL_BACKEND_API_KEY` are generated automatically and stored in AWS Secrets Manager. These are the only secrets injected at container startup — there is no app-level encrypted vault here (OpenHands has no equivalent of Paperclip's secrets provider).
 
-LLM provider credentials are **not** managed by this stack. Configure a provider through OpenHands' own Profile UI after the first deploy, same as the Azure Container Apps deployment (manually wired to Azure AI Foundry there).
+LLM provider credentials are **not** managed by `pulumi up` — OpenHands has no env-var path for pre-seeding an LLM profile, so this stack can't inject one into the container at deploy time. Instead:
+
+```bash
+pulumi config set --secret openrouter_api_key <key>
+make configure-llm
+```
+
+`scripts/configure-llm.sh` validates the model against the live instance (a real 1-token completion, so a bad model ID or key fails loudly before saving), then saves and activates it as a named profile via OpenHands' `/api/profiles` REST API. It defaults to OpenRouter's `deepseek/deepseek-v4-flash`; override with `--model`/`--name`. Re-run it after every fresh deploy, after an EFS/RDS teardown + recreate, or whenever the key rotates — none of that is automatic.
 
 ## Configuration
 
@@ -53,6 +60,7 @@ All deployment settings use `pulumi config`; there are no deployment settings to
 | `log_retention_days` | No | `30` | CloudWatch Logs retention. |
 | `desired_count` | No | `1` | ECS service desired task count. |
 | `allowed_cidrs` | Yes | None | JSON array of CIDR blocks allowed to reach the ALB on 80/443, e.g. `["203.0.113.4/32"]`. Required — deploy fails closed without it. |
+| `openrouter_api_key` | No | None | OpenRouter API key, set with `--secret`. Only read by `scripts/configure-llm.sh` — `pulumi up` never touches it. |
 
 Set a list-valued config with `--path`:
 
