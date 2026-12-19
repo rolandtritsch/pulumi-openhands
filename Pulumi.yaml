@@ -1,0 +1,8 @@
+name: openhands
+description: The Pulumi stack for the OpenHands AWS deployment (ECS Fargate, RDS, EFS, ALB)
+runtime:
+  name: python
+  options:
+    toolchain: uv
+    virtualenv: .venv
+main: openhands.py
