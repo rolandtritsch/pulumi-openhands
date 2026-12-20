@@ -152,7 +152,20 @@ def _render_container_definitions(args: dict) -> str:
         "secrets": container_secrets,
         "mountPoints": [{"sourceVolume": "openhands-data", "containerPath": "/home/openhands/.openhands", "readOnly": False}],
         "healthCheck": {
-            "command": ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"],
+            # Checks both proxied services, not just the static/proxy process
+            # on 8000: that process stays up (and /health keeps returning ok)
+            # even after the automation server behind it (port 18001) has
+            # been OOM-killed, which otherwise leaves ECS reporting the task
+            # HEALTHY forever while every automation call 502s. Confirmed via
+            # the watchdog instance getting stuck exactly this way -- only a
+            # manual `aws ecs stop-task` recovered it, since ECS had no
+            # signal that anything was wrong. /api/automation/health is
+            # unauthenticated, same as /health.
+            "command": [
+                "CMD-SHELL",
+                "curl -f http://localhost:8000/health && "
+                "curl -f http://localhost:8000/api/automation/health || exit 1",
+            ],
             "interval": 30,
             "timeout": 5,
             "retries": 3,
