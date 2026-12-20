@@ -114,34 +114,41 @@ def _render_container_definitions(args: dict) -> str:
         {"name": "LOCAL_BACKEND_API_KEY", "valueFrom": args["local_backend_api_key_arn"]},
     ]
 
+    environment = [
+        # AUTOMATION_WORKSPACE_BASE stays on the EFS mount by default: unlike
+        # Azure's AzureFile (SMB/CIFS, where a prior deployment hit a uv-venv
+        # symlink failure), EFS is NFS-backed and supports symlinks -- see
+        # CLAUDE.md for the verification note. config.automation_workspace_base
+        # overrides this per-instance for cases where EFS's NFS small-file
+        # write latency (not a symlink failure, just slow) matters more than
+        # cross-run cache persistence -- see config.py's comment.
+        {"name": "AUTOMATION_DB_SSL_MODE", "value": "require"},
+        {"name": "AUTOMATION_RUN_MIGRATIONS_ON_STARTUP", "value": "true"},
+        # Back to 4 (from 2), paired with doubling task_cpu/task_memory
+        # to 8192/16384 (8 vCPU/16GB) in the same change. Previously, 4
+        # concurrent sbt/JVM builds pegged this task at 90-99% CPU even
+        # at 4 vCPU/8GB, causing a growing automation run queue (runs
+        # sitting PENDING 25-30+ minutes) and, as a direct consequence,
+        # confusing stale-context duplicate-merge commits in scala3-aoc.
+        # Dropping to 2 (without more CPU) fixed that, but even at 2
+        # this task was still regularly hitting 98-99% CPU -- so simply
+        # raising concurrency back to 4 without more headroom would
+        # reproduce the original backlog, just faster. oh-aoc-solver-
+        # scala's git-branch claim protocol stays correct at any
+        # concurrency level either way; this is a pure throughput/cost
+        # tradeoff. Automation cadence was separately slowed to */15 to
+        # match realistic run durations regardless of this value.
+        {"name": "AUTOMATION_MAX_CONCURRENT_RUNS", "value": "4"},
+    ]
+    if config.automation_workspace_base:
+        environment.append({"name": "AUTOMATION_WORKSPACE_BASE", "value": config.automation_workspace_base})
+
     return json.dumps([{
         "name": f"{config.instance_name}-service",
         "image": image_uri,
         "essential": True,
         "portMappings": [{"containerPort": 8000, "protocol": "tcp"}],
-        "environment": [
-            # AUTOMATION_WORKSPACE_BASE stays on the EFS mount: unlike Azure's
-            # AzureFile (SMB/CIFS, where a prior deployment hit a uv-venv
-            # symlink failure), EFS is NFS-backed and supports symlinks — see
-            # CLAUDE.md for the verification note.
-            {"name": "AUTOMATION_DB_SSL_MODE", "value": "require"},
-            {"name": "AUTOMATION_RUN_MIGRATIONS_ON_STARTUP", "value": "true"},
-            # Back to 4 (from 2), paired with doubling task_cpu/task_memory
-            # to 8192/16384 (8 vCPU/16GB) in the same change. Previously, 4
-            # concurrent sbt/JVM builds pegged this task at 90-99% CPU even
-            # at 4 vCPU/8GB, causing a growing automation run queue (runs
-            # sitting PENDING 25-30+ minutes) and, as a direct consequence,
-            # confusing stale-context duplicate-merge commits in scala3-aoc.
-            # Dropping to 2 (without more CPU) fixed that, but even at 2
-            # this task was still regularly hitting 98-99% CPU -- so simply
-            # raising concurrency back to 4 without more headroom would
-            # reproduce the original backlog, just faster. oh-aoc-solver-
-            # scala's git-branch claim protocol stays correct at any
-            # concurrency level either way; this is a pure throughput/cost
-            # tradeoff. Automation cadence was separately slowed to */15 to
-            # match realistic run durations regardless of this value.
-            {"name": "AUTOMATION_MAX_CONCURRENT_RUNS", "value": "4"},
-        ],
+        "environment": environment,
         "secrets": container_secrets,
         "mountPoints": [{"sourceVolume": "openhands-data", "containerPath": "/home/openhands/.openhands", "readOnly": False}],
         "healthCheck": {

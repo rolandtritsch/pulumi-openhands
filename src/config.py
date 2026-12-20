@@ -62,3 +62,12 @@ health_check_grace_seconds = positive_int(
 allowed_cidrs = validate_cidrs(cfg.require_object("allowed_cidrs"))
 
 allow_data_replacement = cfg.get_bool("allow_data_replacement") or False
+
+# Optional override moving AUTOMATION_WORKSPACE_BASE off the EFS mount onto
+# ephemeral container storage. Unset (None) for the solver instance, which
+# deliberately keeps its automation workspace on EFS so each run reuses the
+# previous run's sbt/coursier caches persisted there. The watchdog instance
+# sets this instead: its runs are stateless pip installs with no cache to
+# preserve, and EFS/NFS small-file write latency was observed to blow a
+# 300s setup timeout where ephemeral storage does not -- see CLAUDE.md.
+automation_workspace_base = cfg.get("automation_workspace_base")
