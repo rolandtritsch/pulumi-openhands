@@ -124,11 +124,18 @@ def _render_container_definitions(args: dict) -> str:
             # CLAUDE.md for the verification note.
             {"name": "AUTOMATION_DB_SSL_MODE", "value": "require"},
             {"name": "AUTOMATION_RUN_MIGRATIONS_ON_STARTUP", "value": "true"},
-            # 4, not 1: oh-aoc-solver-scala's aoc-solver-daily automation
-            # now coordinates several concurrent conversations itself via a
-            # git-branch claim protocol (see that repo's CLAUDE.md), so this
-            # no longer needs to force strict single-run serialization.
-            {"name": "AUTOMATION_MAX_CONCURRENT_RUNS", "value": "4"},
+            # Dropped from 4 to 2 after observing this task (even at 4
+            # vCPU/8GB) sustain 90-99% CPU with 4 concurrent sbt/JVM builds,
+            # causing a growing automation run queue (runs sitting PENDING
+            # for 25-30+ minutes before even starting) and, as a direct
+            # consequence, confusing stale-context duplicate-merge commits
+            # in scala3-aoc (oh-aoc-solver-scala's claim protocol tolerates
+            # these safely, but they're still noise worth avoiding). 2
+            # matches what this task size can actually sustain without
+            # queueing; oh-aoc-solver-scala's git-branch claim protocol
+            # still coordinates correctly at any concurrency level, so this
+            # is a pure throughput/cost tradeoff, not a correctness one.
+            {"name": "AUTOMATION_MAX_CONCURRENT_RUNS", "value": "2"},
         ],
         "secrets": container_secrets,
         "mountPoints": [{"sourceVolume": "openhands-data", "containerPath": "/home/openhands/.openhands", "readOnly": False}],
