@@ -111,6 +111,12 @@ AWS_PROFILE=roland make up
 
 With `enable_ingress=false` there's no hostname to curl — reach its API directly on the task's own public IP, port 8000 (still gated by `allowed_cidrs`), the same way `oh-aoc-solver-scala`'s `apply.sh` reaches the main instance's hostname; find the task's current IP via `aws ecs describe-tasks`/`describe-network-interfaces`, or use `aws ecs execute-command` for one-off diagnostics. `instance_name` defaults to `openhands`/`enable_ingress` to `true`, so the original stack's physical resource names are unaffected by any of this.
 
+**Don't forget `configure-llm` on the new instance too** — LLM profiles live in each instance's own Postgres-backed settings, never shared, and skipping this step is why a brand-new instance's automations will fail every conversation with a 422 on `POST /api/conversations` (confirmed in practice: the error is silent from the automation's side, it just never produces a real result). For a no-ALB instance, override the hostname/scheme:
+
+```bash
+FQDN_OVERRIDE=<task's public IP>:8000 SCHEME_OVERRIDE=http ./scripts/configure-llm.sh
+```
+
 ### Logs
 
 ```bash

@@ -8,15 +8,20 @@
 # recreate, or whenever the OpenRouter key rotates).
 #
 # Reads:
-#   - hostname and the OpenRouter API key from Pulumi config
-#     (`hostname`, `openrouter_api_key` — the latter must be set with
+#   - instance_name, hostname/enable_ingress, and the OpenRouter API key
+#     from Pulumi config (`openrouter_api_key` must be set with
 #     `pulumi config set --secret openrouter_api_key <key>`)
 #   - the LOCAL_BACKEND_API_KEY from AWS Secrets Manager
-#     (openhands/local-backend-api-key, written by src/secrets.py)
+#     (<instance_name>/local-backend-api-key, written by src/secrets.py)
+#
+# For an enable_ingress=false instance (no ALB/hostname), set FQDN_OVERRIDE
+# to the task's own public IP:8000 and SCHEME_OVERRIDE=http -- see
+# pulumi-openhands's "Deploying a second, independent instance" in README.md.
 #
 # Usage:
 #   ./scripts/configure-llm.sh
 #   ./scripts/configure-llm.sh --model openrouter/deepseek/deepseek-v4.1-flash-1214 --name openrouter-deepseek-v4-flash
+#   FQDN_OVERRIDE=34.254.174.70:8000 SCHEME_OVERRIDE=http ./scripts/configure-llm.sh
 set -euo pipefail
 
 # Pinned to a dated snapshot on purpose -- the bare `deepseek-v4-flash` alias
@@ -38,7 +43,9 @@ for bin in pulumi aws curl jq; do
 done
 
 REGION="$(pulumi config get aws:region)"
-HOSTNAME="$(pulumi config get hostname 2>/dev/null || echo openhands.tritsch.org)"
+INSTANCE_NAME="$(pulumi config get instance_name 2>/dev/null || echo openhands)"
+FQDN="${FQDN_OVERRIDE:-$(pulumi config get hostname 2>/dev/null || echo openhands.tritsch.org)}"
+SCHEME="${SCHEME_OVERRIDE:-https}"
 OPENROUTER_API_KEY="$(pulumi config get openrouter_api_key 2>/dev/null || true)"
 
 if [ -z "$OPENROUTER_API_KEY" ]; then
@@ -48,11 +55,11 @@ if [ -z "$OPENROUTER_API_KEY" ]; then
 fi
 
 LOCAL_BACKEND_API_KEY="$(aws secretsmanager get-secret-value \
-  --secret-id openhands/local-backend-api-key \
+  --secret-id "${INSTANCE_NAME}/local-backend-api-key" \
   --region "$REGION" \
   --query SecretString --output text)"
 
-BASE_URL="https://${HOSTNAME}"
+BASE_URL="${SCHEME}://${FQDN}"
 
 echo "Validating ${MODEL} against ${BASE_URL} ..."
 VALIDATE_RESPONSE="$(curl -sS -X POST \
