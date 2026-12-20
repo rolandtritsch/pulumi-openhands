@@ -20,11 +20,14 @@
 #
 # Usage:
 #   ./scripts/configure-llm.sh
-#   ./scripts/configure-llm.sh --model openrouter/deepseek/deepseek-v4-flash --name openrouter-deepseek-v4-flash
+#   ./scripts/configure-llm.sh --model openrouter/deepseek/deepseek-v4.1-flash-1214 --name openrouter-deepseek-v4-flash
 #   FQDN_OVERRIDE=34.254.174.70:8000 SCHEME_OVERRIDE=http ./scripts/configure-llm.sh
 set -euo pipefail
 
-MODEL="openrouter/deepseek/deepseek-v4-flash"
+# Pinned to a dated snapshot on purpose -- the bare `deepseek-v4-flash` alias
+# silently drifts to whatever OpenRouter currently resolves it to, which is
+# only captured once at save time and never re-resolved by OpenHands.
+MODEL="openrouter/deepseek/deepseek-v4.1-flash-1214"
 PROFILE_NAME="openrouter-deepseek-v4-flash"
 
 while [ $# -gt 0 ]; do
