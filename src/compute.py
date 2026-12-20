@@ -13,12 +13,14 @@ image_uri = f"{config.image_repository}:{config.image_tag}"
 
 log_group = aws.cloudwatch.LogGroup(
     "openhands-log-group",
-    name="/ecs/openhands",
+    name=f"/ecs/{config.instance_name}",
     retention_in_days=config.log_retention_days,
-    tags={"Name": "openhands-log-group"},
+    tags={"Name": f"{config.instance_name}-log-group"},
 )
 
-cluster = aws.ecs.Cluster("openhands-cluster", name="openhands", tags={"Name": "openhands-cluster"})
+cluster = aws.ecs.Cluster(
+    "openhands-cluster", name=config.instance_name, tags={"Name": f"{config.instance_name}-cluster"}
+)
 
 _ecs_tasks_assume_role_policy = json.dumps({
     "Version": "2012-10-17",
@@ -31,9 +33,9 @@ _ecs_tasks_assume_role_policy = json.dumps({
 
 execution_role = aws.iam.Role(
     "openhands-ecs-execution-role",
-    name="openhands-ecs-execution",
+    name=f"{config.instance_name}-ecs-execution",
     assume_role_policy=_ecs_tasks_assume_role_policy,
-    tags={"Name": "openhands-ecs-execution-role"},
+    tags={"Name": f"{config.instance_name}-ecs-execution-role"},
 )
 
 execution_role_policy_attachment = aws.iam.RolePolicyAttachment(
@@ -62,9 +64,9 @@ execution_role_secrets_policy = aws.iam.RolePolicy(
 
 task_role = aws.iam.Role(
     "openhands-ecs-task-role",
-    name="openhands-ecs-task",
+    name=f"{config.instance_name}-ecs-task",
     assume_role_policy=_ecs_tasks_assume_role_policy,
-    tags={"Name": "openhands-ecs-task-role"},
+    tags={"Name": f"{config.instance_name}-ecs-task-role"},
 )
 
 # Required for `aws ecs execute-command` (ECS Exec) — Fargate has no SSH/host
@@ -113,7 +115,7 @@ def _render_container_definitions(args: dict) -> str:
     ]
 
     return json.dumps([{
-        "name": "openhands-service",
+        "name": f"{config.instance_name}-service",
         "image": image_uri,
         "essential": True,
         "portMappings": [{"containerPort": 8000, "protocol": "tcp"}],
@@ -180,7 +182,7 @@ _secret_version_resources = [
 
 task_definition = aws.ecs.TaskDefinition(
     "openhands-task",
-    family="openhands-service",
+    family=f"{config.instance_name}-service",
     network_mode="awsvpc",
     requires_compatibilities=["FARGATE"],
     cpu=config.task_cpu,
@@ -199,6 +201,6 @@ task_definition = aws.ecs.TaskDefinition(
             },
         },
     }],
-    tags={"Name": "openhands-task"},
+    tags={"Name": f"{config.instance_name}-task"},
     opts=pulumi.ResourceOptions(depends_on=_secret_version_resources),
 )

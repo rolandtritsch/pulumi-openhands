@@ -1,9 +1,10 @@
 import pulumi_aws as aws
 import pulumi_random as random
 
+from . import config
 from . import database
 
-_PREFIX = "openhands"
+_PREFIX = config.instance_name
 
 local_backend_api_key = random.RandomPassword(
     "openhands-local-backend-api-key",

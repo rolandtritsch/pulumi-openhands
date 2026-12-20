@@ -20,7 +20,7 @@ subnet_group = aws.rds.SubnetGroup(
 
 instance = aws.rds.Instance(
     "openhands-db",
-    identifier="openhands-db",
+    identifier=f"{config.instance_name}-db",
     engine="postgres",
     engine_version="17",
     instance_class=config.db_instance_class,
@@ -35,8 +35,8 @@ instance = aws.rds.Instance(
     backup_retention_period=7,
     multi_az=False,
     skip_final_snapshot=False,
-    final_snapshot_identifier="openhands-db-final",
-    tags={"Name": "openhands-db"},
+    final_snapshot_identifier=f"{config.instance_name}-db-final",
+    tags={"Name": f"{config.instance_name}-db"},
     opts=pulumi.ResourceOptions(protect=not config.allow_data_replacement),
 )
 

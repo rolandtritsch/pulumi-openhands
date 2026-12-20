@@ -5,13 +5,34 @@ from .validation import positive_int
 from .validation import validate_cidrs
 from .validation import validate_db_instance_class
 from .validation import validate_hostname
+from .validation import validate_instance_name
 from .validation import validate_log_retention
 from .validation import validate_task_size
 
 cfg = pulumi.Config()
 
-hostname = validate_hostname(cfg.get("hostname") or "openhands.tritsch.org")
-zone_name = derive_zone_name(hostname)
+# Distinguishes physical AWS resource names (IAM roles, RDS identifier,
+# Secrets Manager paths, ECS cluster/service/log-group names) between
+# multiple deployments of this same Pulumi program under different stacks
+# (e.g. "openhands" for the solver instance, "watchdog" for a second,
+# independent one) -- without this, a second stack's `pulumi up` would
+# collide on every one of those account/region-unique names.
+instance_name = validate_instance_name(cfg.get("instance_name") or "openhands")
+
+# Whether this instance gets a public ALB + ACM cert + DNS record at all.
+# A watchdog-style instance with no human-facing UI need doesn't -- see
+# security.py for how it's still reachable (directly on the task's own
+# public IP, allowlisted) when this is False.
+enable_ingress = cfg.get_bool("enable_ingress")
+if enable_ingress is None:
+    enable_ingress = True
+
+if enable_ingress:
+    hostname = validate_hostname(cfg.get("hostname") or "openhands.tritsch.org")
+    zone_name = derive_zone_name(hostname)
+else:
+    hostname = None
+    zone_name = None
 
 image_repository = cfg.get("image_repository") or "ghcr.io/rolandtritsch/openhands"
 image_tag = cfg.require("image_tag")
