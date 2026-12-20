@@ -124,7 +124,11 @@ def _render_container_definitions(args: dict) -> str:
             # CLAUDE.md for the verification note.
             {"name": "AUTOMATION_DB_SSL_MODE", "value": "require"},
             {"name": "AUTOMATION_RUN_MIGRATIONS_ON_STARTUP", "value": "true"},
-            {"name": "AUTOMATION_MAX_CONCURRENT_RUNS", "value": "1"},
+            # 4, not 1: oh-aoc-solver-scala's aoc-solver-daily automation
+            # now coordinates several concurrent conversations itself via a
+            # git-branch claim protocol (see that repo's CLAUDE.md), so this
+            # no longer needs to force strict single-run serialization.
+            {"name": "AUTOMATION_MAX_CONCURRENT_RUNS", "value": "4"},
         ],
         "secrets": container_secrets,
         "mountPoints": [{"sourceVolume": "openhands-data", "containerPath": "/home/openhands/.openhands", "readOnly": False}],
