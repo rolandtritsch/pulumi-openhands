@@ -5,6 +5,9 @@ _HOSTNAME_PATTERN = re.compile(
     r"^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$"
 )
 _DB_INSTANCE_CLASS_PATTERN = re.compile(r"^db\.[a-z0-9]+\.[a-z0-9]+$")
+# Used to build physical AWS names (IAM roles, RDS identifiers, Secrets
+# Manager paths, log group paths) -- keep it short and AWS-name-safe.
+_INSTANCE_NAME_PATTERN = re.compile(r"^(?!-)[a-z0-9-]{1,20}(?<!-)$")
 
 _LOG_RETENTION_VALUES = {
     1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731,
@@ -26,6 +29,15 @@ _FARGATE_CPU_MEMORY = {
 def validate_hostname(value: str) -> str:
     if not _HOSTNAME_PATTERN.match(value):
         raise ValueError(f"hostname {value!r} is not a valid DNS hostname")
+    return value
+
+
+def validate_instance_name(value: str) -> str:
+    if not _INSTANCE_NAME_PATTERN.match(value):
+        raise ValueError(
+            f"instance_name {value!r} must be 1-20 lowercase alphanumeric/hyphen "
+            "characters, not starting or ending with a hyphen"
+        )
     return value
 
 

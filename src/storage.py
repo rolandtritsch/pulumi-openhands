@@ -8,7 +8,7 @@ from . import security
 filesystem = aws.efs.FileSystem(
     "openhands-efs",
     encrypted=True,
-    tags={"Name": "openhands-efs"},
+    tags={"Name": f"{config.instance_name}-efs"},
     opts=pulumi.ResourceOptions(protect=not config.allow_data_replacement),
 )
 
@@ -34,5 +34,5 @@ access_point = aws.efs.AccessPoint(
         "path": "/openhands",
         "creation_info": {"owner_uid": 10001, "owner_gid": 10001, "permissions": "0755"},
     },
-    tags={"Name": "openhands-efs-access-point"},
+    tags={"Name": f"{config.instance_name}-efs-access-point"},
 )

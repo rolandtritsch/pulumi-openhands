@@ -59,8 +59,10 @@ All deployment settings use `pulumi config`; there are no deployment settings to
 | `db_allocated_storage` | No | `20` | RDS storage in GiB. |
 | `log_retention_days` | No | `30` | CloudWatch Logs retention. |
 | `desired_count` | No | `1` | ECS service desired task count. |
-| `allowed_cidrs` | Yes | None | JSON array of CIDR blocks allowed to reach the ALB on 80/443, e.g. `["203.0.113.4/32"]`. Required — deploy fails closed without it. |
+| `allowed_cidrs` | Yes | None | JSON array of CIDR blocks allowed to reach the ALB on 80/443 (or, with `enable_ingress=false`, the task's own port 8000 directly), e.g. `["203.0.113.4/32"]`. Required — deploy fails closed without it either way. |
 | `openrouter_api_key` | No | None | OpenRouter API key, set with `--secret`. Only read by `scripts/configure-llm.sh` — `pulumi up` never touches it. |
+| `instance_name` | No | `openhands` | Distinguishes physical AWS resource names (IAM roles, RDS identifier, Secrets Manager paths, ECS cluster/service/log-group names) between multiple deployments of this program under different stacks — e.g. a second, independent `watchdog` instance. Lowercase alphanumeric/hyphen, 1-20 chars. |
+| `enable_ingress` | No | `true` | Whether this instance gets a public ALB + ACM cert + DNS record. Set `false` for an instance with no human-facing UI need (e.g. a watchdog) — it's then reached directly on the task's own public IP, port 8000, still gated by `allowed_cidrs`. |
 
 Set a list-valued config with `--path`:
 
@@ -90,10 +92,29 @@ AWS_PROFILE=roland make up
 
 ECS pulls the public GHCR image directly; no local build, ECR repository, or registry credentials are needed. Updating the tag creates a new task definition and rolls out the service. The deployment circuit breaker rolls back automatically if the new task fails its health check.
 
+### Deploying a second, independent instance
+
+The same program can stand up a fully separate OpenHands deployment — its own ECS task/cluster, RDS, EFS, and (if `enable_ingress=true`) ALB/cert/DNS — under a different `instance_name`, via a second Pulumi stack:
+
+```bash
+pulumi stack init <name>           # e.g. watchdog
+pulumi config set aws:region eu-west-1
+pulumi config set instance_name <name>
+pulumi config set enable_ingress false   # skip ALB/ACM/DNS for a no-UI-need instance
+pulumi config set task_cpu 512
+pulumi config set task_memory 1024
+pulumi config set image_tag <published-tag>
+pulumi config set --path allowed_cidrs[0] "<your-ip>/32"
+AWS_PROFILE=roland pulumi preview
+AWS_PROFILE=roland make up
+```
+
+With `enable_ingress=false` there's no hostname to curl — reach its API directly on the task's own public IP, port 8000 (still gated by `allowed_cidrs`), the same way `oh-aoc-solver-scala`'s `apply.sh` reaches the main instance's hostname; find the task's current IP via `aws ecs describe-tasks`/`describe-network-interfaces`, or use `aws ecs execute-command` for one-off diagnostics. `instance_name` defaults to `openhands`/`enable_ingress` to `true`, so the original stack's physical resource names are unaffected by any of this.
+
 ### Logs
 
 ```bash
-aws logs tail /ecs/openhands --follow --region eu-west-1 --profile roland
+aws logs tail /ecs/<instance_name> --follow --region eu-west-1 --profile roland
 ```
 
 ### Tear down
@@ -102,7 +123,7 @@ aws logs tail /ecs/openhands --follow --region eu-west-1 --profile roland
 AWS_PROFILE=roland pulumi destroy
 ```
 
-RDS is created with `skip_final_snapshot=False`, so `pulumi destroy` leaves a final snapshot (`openhands-db-final`) behind — delete it manually in the RDS console once you're sure it's not needed.
+RDS is created with `skip_final_snapshot=False`, so `pulumi destroy` leaves a final snapshot (`<instance_name>-db-final`) behind — delete it manually in the RDS console once you're sure it's not needed.
 
 [Pulumi]: https://www.pulumi.com
 [OpenHands]: ../openhands

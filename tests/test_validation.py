@@ -5,6 +5,7 @@ from src.validation import positive_int
 from src.validation import validate_cidrs
 from src.validation import validate_db_instance_class
 from src.validation import validate_hostname
+from src.validation import validate_instance_name
 from src.validation import validate_log_retention
 from src.validation import validate_task_size
 
@@ -67,6 +68,15 @@ class ValidationTests(unittest.TestCase):
         for value in (["not-a-cidr"], ["203.0.113.5/24"], ["0.0.0.0/0", "bad"]):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 validate_cidrs(value)
+
+    def test_accepts_valid_instance_names(self) -> None:
+        for value in ("openhands", "watchdog", "a", "a-b-c", "a1-2b"):
+            self.assertEqual(validate_instance_name(value), value)
+
+    def test_rejects_invalid_instance_names(self) -> None:
+        for value in ("", "-bad", "bad-", "Bad", "has_underscore", "a" * 21):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                validate_instance_name(value)
 
 
 if __name__ == "__main__":

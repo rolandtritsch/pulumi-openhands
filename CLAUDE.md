@@ -114,6 +114,27 @@ CIDR allowlist (`config.allowed_cidrs`, required, fails closed if empty).
 If you need per-user auth later, revisit `src/loadbalancer.py`'s listener
 actions.
 
+## Multiple instances from one program
+
+`config.instance_name` (default `openhands`) and `config.enable_ingress`
+(default `true`) let a second Pulumi stack deploy a fully independent
+OpenHands instance without colliding with the first on any account/region-
+unique AWS name (IAM roles, RDS identifier, Secrets Manager paths, ECS
+cluster/service/log-group names — see `src/validation.py`'s
+`validate_instance_name` and every module that threads `config.instance_name`
+into a physical `name=`/`identifier=`/`family=` kwarg). `enable_ingress=false`
+skips `src/loadbalancer.py`/`src/dns.py` entirely (both export `None` for
+their resources in that case — check `config.enable_ingress`, not for `None`,
+before touching them) and `src/security.py` instead opens the ECS task's own
+port 8000 directly to `config.allowed_cidrs`, since this VPC has no NAT
+gateway and a Fargate task in a public subnet needs a public IP (hence a
+directly-reachable port) for any internet egress at all. See README.md's
+"Deploying a second, independent instance" for the concrete `pulumi stack
+init` + config sequence. **Always confirm `pulumi preview` shows zero diff
+against the original `openhands` stack after touching any of these modules**
+— `instance_name`/`enable_ingress` defaulting is what keeps the original
+stack's physical names byte-identical to before this existed.
+
 ## Verifying changes
 
 ### Syntax and unit tests
