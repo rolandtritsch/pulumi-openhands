@@ -72,6 +72,19 @@ allow_data_replacement = cfg.get_bool("allow_data_replacement") or False
 # 300s setup timeout where ephemeral storage does not -- see CLAUDE.md.
 automation_workspace_base = cfg.get("automation_workspace_base")
 
+# How many automation runs this instance's agent-server will execute at
+# once. Defaults to 4 (the solver instance's long-standing value, sized for
+# its 8 vCPU / 16GB task). A small instance like watchdog (1 vCPU / 2GB)
+# needs this overridden lower -- 4 concurrent pip-install sandboxes starved
+# each other on that task size, timing out most runs (confirmed live: 3 of
+# watchdog's 4 checks sat at 85-91% historical failure rates, almost all
+# "Installing dependencies"/"Configuring agent" timeouts, until a manually
+# dispatched run was observed colliding with a cron-triggered run of the
+# same automation at the same instant).
+automation_max_concurrent_runs = positive_int(
+    "automation_max_concurrent_runs", cfg.get_int("automation_max_concurrent_runs") or 4, 1
+)
+
 # Origin of the separate, static frontend (the `webui` Pulumi stack's S3 +
 # CloudFront distribution, e.g. "https://openhands.tritsch.org") that talks
 # to *this* backend instance cross-origin. Unset (None) by default -- a

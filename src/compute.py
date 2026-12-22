@@ -138,7 +138,10 @@ def _render_container_definitions(args: dict) -> str:
         # concurrency level either way; this is a pure throughput/cost
         # tradeoff. Automation cadence was separately slowed to */15 to
         # match realistic run durations regardless of this value.
-        {"name": "AUTOMATION_MAX_CONCURRENT_RUNS", "value": "4"},
+        {
+            "name": "AUTOMATION_MAX_CONCURRENT_RUNS",
+            "value": str(config.automation_max_concurrent_runs),
+        },
     ]
     if config.automation_workspace_base:
         environment.append({"name": "AUTOMATION_WORKSPACE_BASE", "value": config.automation_workspace_base})
