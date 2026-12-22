@@ -71,3 +71,12 @@ allow_data_replacement = cfg.get_bool("allow_data_replacement") or False
 # preserve, and EFS/NFS small-file write latency was observed to blow a
 # 300s setup timeout where ephemeral storage does not -- see CLAUDE.md.
 automation_workspace_base = cfg.get("automation_workspace_base")
+
+# Origin of the separate, static frontend (the `webui` Pulumi stack's S3 +
+# CloudFront distribution, e.g. "https://openhands.tritsch.org") that talks
+# to *this* backend instance cross-origin. Unset (None) by default -- a
+# backend instance with no browser-based frontend pointed at it doesn't need
+# CORS opened up at all. Set per-stack in each backend stack's
+# Pulumi.<stack>.yaml once the frontend is split out; see src/compute.py for
+# how it's threaded into the container's environment.
+frontend_origin = cfg.get("frontend_origin")

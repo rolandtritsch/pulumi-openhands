@@ -5,30 +5,53 @@ for deployment and operator usage.
 
 ## Project structure
 
+This repo holds **two separate Pulumi projects**: the root project (backend
+stacks `openhands`/`watchdog`, ECS/RDS/EFS/ALB) and `webui/` (the `webui`
+stack, S3/CloudFront/ACM/Route53 only — no ECS/RDS/EFS/Secrets Manager at
+all, deliberately kept out of the root project's dependency graph below).
+
 ```text
 pulumi-openhands/
-├── Pulumi.yaml          # Pulumi Python and uv project metadata
-├── pyproject.toml       # Python dependencies
-├── openhands.py         # Entry point and stack outputs
-├── Makefile             # Operator and verification commands
+├── Pulumi.yaml          # root Pulumi project metadata (backend stacks)
+├── pyproject.toml       # root Python dependencies
+├── openhands.py         # root entry point and stack outputs
+├── Makefile             # operator and verification commands
 ├── scripts/
-│   └── configure-llm.sh  # Replays the active-LLM-profile API call (not Pulumi-managed)
-├── tests/                # Config validation tests
-└── src/
-    ├── config.py         # Pulumi configuration
-    ├── validation.py      # Pure configuration validation helpers
-    ├── network.py         # Default VPC and public subnet lookup
-    ├── security.py         # ALB / ECS / RDS / EFS security groups
-    ├── storage.py           # EFS filesystem and mount targets
-    ├── database.py           # RDS Postgres instance
-    ├── secrets.py             # Secrets Manager entries
-    ├── compute.py              # Log group, IAM roles, ECS cluster + task definition
-    ├── loadbalancer.py          # ALB, ACM certificate (DNS-validated), listeners
-    ├── dns.py                    # Route53 record for the public hostname
-    └── service.py                 # ECS service wiring task def + ALB + network
+│   ├── configure-llm.sh  # replays the active-LLM-profile API call (not Pulumi-managed)
+│   └── deploy-webui.sh    # builds + syncs the static frontend to the webui stack (not Pulumi-managed)
+├── tests/                 # config validation tests (root project)
+├── src/                    # root project modules (see below)
+└── webui/                   # a SEPARATE Pulumi project
+    ├── Pulumi.yaml            # its own project metadata
+    ├── pyproject.toml          # its own Python dependencies, own .venv
+    ├── webui.py                # its entry point and stack outputs
+    └── src/
+        ├── validation.py          # hostname/zone validation (duplicated from root — see below)
+        ├── config.py               # hostname, price_class config
+        ├── providers.py             # the us-east-1 provider CloudFront/ACM require
+        ├── storage.py                # private S3 bucket (OAC-only access)
+        ├── cdn.py                     # ACM cert (us-east-1), CloudFront distribution, bucket policy
+        └── dns.py                     # Route53 alias record
 ```
 
-The resource dependency graph is:
+Root project's `src/`:
+
+```text
+pulumi-openhands/src/
+├── config.py         # Pulumi configuration
+├── validation.py      # Pure configuration validation helpers
+├── network.py         # Default VPC and public subnet lookup
+├── security.py         # ALB / ECS / RDS / EFS security groups
+├── storage.py           # EFS filesystem and mount targets
+├── database.py           # RDS Postgres instance
+├── secrets.py             # Secrets Manager entries
+├── compute.py              # Log group, IAM roles, ECS cluster + task definition
+├── loadbalancer.py          # ALB, ACM certificate (DNS-validated), listeners
+├── dns.py                    # Route53 record for the public hostname
+└── service.py                 # ECS service wiring task def + ALB + network
+```
+
+The root project's resource dependency graph is:
 
 ```text
 validation → config
@@ -46,12 +69,51 @@ validation → config
                       openhands.py
 ```
 
+`webui/`'s is much shallower (no network/security/database/secrets/compute at
+all):
+
+```text
+validation → config
+                ↓
+           storage    providers
+                ↓         ↓
+                 cdn
+                  ↓
+                 dns
+                  ↓
+               webui.py
+```
+
 Keep implementation files under 400 lines (per the user's global file-size
 convention).
+
+## Three stacks, three jobs
+
+- **`webui`** (separate Pulumi project, `webui/`) — the shared, static
+  frontend at `openhands.tritsch.org`. S3 (private, OAC-only) + CloudFront +
+  ACM (always `us-east-1`, regardless of this stack's own `aws:region`) +
+  Route53. No compute, no database, no Secrets Manager — if a change needs
+  any of those, it almost certainly belongs in a backend stack instead.
+- **`openhands`** (root project, default `instance_name`) — the AoC-solver
+  backend, now at `oh-aoc-solver-scala.openhands.tritsch.org` (not
+  `openhands.tritsch.org` — that hostname moved to the `webui` stack).
+- **`watchdog`** (root project, `instance_name=watchdog`) — a second,
+  independent backend instance, at `oh-watchdog.openhands.tritsch.org`. Now
+  runs with `enable_ingress=true` (it used to run `false`, reached only on
+  the task's bare public IP — see "History" below).
+
+All three backend-facing hostnames (`openhands.tritsch.org` for `webui`,
+`oh-aoc-solver-scala.openhands.tritsch.org` for `openhands`,
+`oh-watchdog.openhands.tritsch.org` for `watchdog`) are independent subdomains
+in the same `tritsch.org`/`openhands.tritsch.org` DNS tree — each stack only
+ever touches its own `hostname` config value and its own Route53 record; none
+of them look up or depend on another stack's DNS record.
 
 ## Making changes
 
 Edit the layer that owns the behavior:
+
+### Backend stacks (`openhands`, `watchdog`) — root project
 
 - Networking (VPC/subnets): `src/network.py`
 - Security group rules, including the IP allowlist: `src/security.py`
@@ -59,13 +121,28 @@ Edit the layer that owns the behavior:
 - Database: `src/database.py`
 - Secrets Manager entries: `src/secrets.py`
 - IAM roles, ECS cluster, task definition (container env/secrets/health
-  check): `src/compute.py`
+  check, including the `OH_ALLOW_CORS_ORIGINS`/`AUTOMATION_CORS_ORIGINS`
+  env vars driven by `config.frontend_origin`): `src/compute.py`
 - ALB, ACM certificate, listeners: `src/loadbalancer.py`
 - DNS: `src/dns.py`
 - ECS service (desired count, load balancer attachment): `src/service.py`
 
-Deployment settings belong in Pulumi config (`src/config.py` + `pulumi config
-set`), not environment-variable or source-edit configuration.
+### The `webui` stack — separate project in `webui/`
+
+- Hostname/price class config: `webui/src/config.py`
+- The S3 bucket (private, no website hosting, no public policy):
+  `webui/src/storage.py`
+- The us-east-1 provider CloudFront/ACM require: `webui/src/providers.py`
+- ACM certificate, CloudFront distribution (including the SPA-fallback
+  `custom_error_responses` and the bucket policy granting CloudFront's OAC
+  read access): `webui/src/cdn.py`
+- DNS: `webui/src/dns.py`
+- Building and pushing the actual static files (not a Pulumi resource):
+  `scripts/deploy-webui.sh`
+
+Deployment settings belong in Pulumi config (`src/config.py` /
+`webui/src/config.py` + `pulumi config set`), not environment-variable or
+source-edit configuration.
 
 The container's secrets list in `src/compute.py`
 (`_render_container_definitions`) injects only `AUTOMATION_DB_URL` and
@@ -73,13 +150,31 @@ The container's secrets list in `src/compute.py`
 AWS Secrets Manager. LLM provider credentials are never injected here —
 OpenHands' Profile UI handles that post-deploy, same as the Azure deployment.
 
+### Why `webui` is a separate Pulumi project, not a third stack of the root program
+
+The root program (`openhands.py`) unconditionally wires up ECS/RDS/EFS/ALB
+for every stack of that project — there is no branch that skips them. Giving
+the static frontend its own `Pulumi.yaml`/`webui.py` (own `.venv`, own `uv
+sync`) keeps it genuinely minimal: a `pulumi preview`/`up` on `webui` can
+never touch compute/database/storage/secrets, and vice versa. The two
+projects share no Pulumi state or `StackReference` — same decoupling
+reasoning as the "DNS lookup, not a StackReference" section below, just
+between projects instead of between stacks.
+
+`webui/src/validation.py` duplicates (not imports) the two functions it
+needs from the root project's `src/validation.py` (`validate_hostname`,
+`derive_zone_name`) rather than depending on it across the project boundary.
+Keep them in sync if the hostname rules ever change; they're small and
+unlikely to drift.
+
 ### Why there's no app secrets vault
 
 Unlike `pulumi-paperclip` (which layers its own encrypted-vault master key on
 top of the two Secrets Manager entries), OpenHands has no equivalent
 app-level secrets provider. The two Secrets Manager entries here are the
 entire secret surface Pulumi itself manages — see the next section for the
-one secret that's deliberately outside that surface.
+one secret that's deliberately outside that surface. (`webui` has no Secrets
+Manager entries at all — it has nothing to put in one.)
 
 ## LLM profile configuration is not Pulumi-managed
 
@@ -112,7 +207,10 @@ ALB does support an `authenticate-oidc` listener action, but this stack
 deliberately doesn't use it — access is restricted purely by security-group
 CIDR allowlist (`config.allowed_cidrs`, required, fails closed if empty).
 If you need per-user auth later, revisit `src/loadbalancer.py`'s listener
-actions.
+actions. This does not apply to `webui`: it's public static assets behind
+CloudFront, no IP allowlist, same threat model as any public website — the
+backends it talks to (not the frontend bundle) are where access actually
+needs to be gated.
 
 ## Multiple instances from one program
 
@@ -135,14 +233,39 @@ against the original `openhands` stack after touching any of these modules**
 — `instance_name`/`enable_ingress` defaulting is what keeps the original
 stack's physical names byte-identical to before this existed.
 
+### Audited: no single-ingress-stack assumption anywhere in this codebase
+
+Moving `watchdog` to `enable_ingress=true` alongside `openhands` (two
+ingress-enabled backend stacks simultaneously, for the first time) was
+checked against every module for a hardcoded assumption that only one such
+stack would ever exist, since nothing in this codebase had exercised that
+combination before. None was found: every ALB/TG/SG/cert/DNS-record physical
+name in `src/loadbalancer.py`, `src/security.py`, and `src/dns.py` is already
+keyed by `config.instance_name` or `config.hostname` (not a fixed string), so
+two simultaneous `enable_ingress=true` stacks get fully independent physical
+resources with no name collisions. `pulumi preview` on `watchdog` with
+`enable_ingress` flipped confirms this: it creates a new ALB/TG/cert/DNS
+record set cleanly, with zero unexpected diff against the unrelated
+`openhands` stack. The only genuinely hardcoded `openhands.tritsch.org`
+string that existed before this change was `src/config.py`'s *default*
+`hostname` value (and the corresponding `tests/test_validation.py` example) —
+both are plain defaults/examples, not an assumption baked into resource
+logic, and both are now overridden per-stack by each stack's
+`Pulumi.<stack>.yaml`.
+
 ## Verifying changes
 
 ### Syntax and unit tests
 
 ```bash
 make test
-uv run python -m compileall -q openhands.py src tests
+uv run python -m compileall -q openhands.py src tests webui
 ```
+
+(`webui` is a separate Pulumi project with its own `uv sync`/`.venv`; there
+is currently no dedicated unit test suite for it — it imports only
+`pulumi`/`pulumi-aws` resources plus the two duplicated validation helpers
+already covered by the root project's `tests/test_validation.py`.)
 
 ### Pulumi preview (no AWS changes)
 
@@ -152,9 +275,19 @@ pulumi config set aws:region eu-west-1   # only needed once per checkout; Pulumi
 pulumi preview
 ```
 
-The stack always creates two Secrets Manager secrets
-(`openhands/automation-db-url` and `openhands/local-backend-api-key`) and
-grants the ECS execution role read access to those ARNs.
+For `webui`:
+
+```bash
+cd webui
+pulumi stack select rolandtritsch/openhands-webui/webui
+pulumi config set aws:region eu-west-1
+pulumi preview
+```
+
+The root project's stacks always create two Secrets Manager secrets
+(`<instance_name>/automation-db-url` and `<instance_name>/local-backend-api-key`)
+and grant the ECS execution role read access to those ARNs. `webui` creates
+no secrets at all.
 
 ### Gotcha: the `[build-system]` table in `pyproject.toml` is required
 
@@ -166,19 +299,35 @@ src import compute` fails with `ModuleNotFoundError` only when run through
 `pulumi preview`/`pulumi up` — plain `uv run python openhands.py` will not
 reproduce it, since `uv run` does add the project root. Keep `[build-system]`
 in place so `uv sync` installs this project (and `src`) as an editable
-package.
+package. This applies to `webui/pyproject.toml` too — it has its own
+`[build-system]` table for the same reason.
 
 ### DNS lookup, not a StackReference
 
-`src/loadbalancer.py` and `src/dns.py` each call
-`aws.route53.get_zone(name=config.zone_name)` as a read-only data source
-against the zone `pulumi-aws` already owns (`tritsch.org`), rather than a
-`pulumi.StackReference`. This keeps the two stacks decoupled: `pulumi-aws`
-never needs to export anything, and this stack only ever adds its own
-record into a zone it doesn't manage the lifecycle of. Same reasoning as
-`pulumi-paperclip`'s `dns.py`, and this stack's own RDS instance is
-deliberately **not** shared with `pulumi-paperclip`'s RDS for the same
-decoupling reason.
+`src/loadbalancer.py` and `src/dns.py` (and `webui/src/cdn.py` and
+`webui/src/dns.py`) each call `aws.route53.get_zone(name=config.zone_name)`
+as a read-only data source against the zone `pulumi-aws` already owns
+(`tritsch.org`), rather than a `pulumi.StackReference`. This keeps every
+stack decoupled from every other: `pulumi-aws` never needs to export
+anything, and each stack only ever adds its own record(s) into a zone it
+doesn't manage the lifecycle of. Same reasoning as `pulumi-paperclip`'s
+`dns.py`, and this stack's own RDS instance is deliberately **not** shared
+with `pulumi-paperclip`'s RDS for the same decoupling reason.
+
+### CloudFront + ACM: why `webui/src/providers.py` exists
+
+CloudFront only ever accepts an ACM certificate issued in `us-east-1`,
+regardless of which region the rest of a stack runs in. `webui/src/
+providers.py` creates an explicit `aws.Provider("webui-us-east-1",
+region="us-east-1")` and `webui/src/cdn.py` passes it via
+`opts=pulumi.ResourceOptions(provider=providers.us_east_1)` on both the
+`aws.acm.Certificate` and `aws.acm.CertificateValidation` resources — every
+other resource in that stack (the S3 bucket, the CloudFront distribution
+itself, the Route53 records) uses the stack's normal default provider
+(`aws:region`, same `eu-west-1` as the backend stacks). Don't move those two
+resources off that explicit provider even if the stack's own `aws:region`
+config is ever changed to `us-east-1` — be explicit, don't rely on the
+default happening to match.
 
 ### EFS access point: required for the uid 10001 container user
 
@@ -195,7 +344,8 @@ Azure's AzureFile mount needed `uid=1000,gid=1000`-equivalent options for.
 which in turn requires the task role grant in `compute.py`
 (`task_role_efs_policy`, `elasticfilesystem:ClientMount`/`ClientWrite`
 scoped to that access point ARN). Don't revert to a bare `root_directory`
-mount without re-adding one of these two fixes.
+mount without re-adding one of these two fixes. (`webui` has no EFS at all —
+irrelevant to that stack.)
 
 ### Verify: EFS and the automation workspace directory
 
@@ -210,10 +360,11 @@ mount (e.g. to ephemeral container storage) as Azure's deployment did.
 
 ## Dependencies
 
-Managed via [uv][]:
+Managed via [uv][], per project:
 
 ```bash
-uv add <package>
+uv add <package>           # root project
+cd webui && uv add <package>  # webui project
 ```
 
 [README.md]: README.md

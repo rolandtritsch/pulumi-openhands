@@ -15,3 +15,7 @@ up: ## Deploy the stack
 .PHONY: configure-llm
 configure-llm: ## Configure the active LLM profile (OpenRouter DeepSeek V4 Flash by default)
 	./scripts/configure-llm.sh
+
+.PHONY: deploy-webui
+deploy-webui: ## Build the static frontend and sync it to the webui stack (S3 + CloudFront invalidation)
+	./scripts/deploy-webui.sh

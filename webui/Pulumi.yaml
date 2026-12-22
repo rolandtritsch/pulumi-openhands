@@ -1,0 +1,8 @@
+name: openhands-webui
+description: Lightweight Pulumi stack for the shared, static OpenHands frontend (S3 + CloudFront)
+runtime:
+  name: python
+  options:
+    toolchain: uv
+    virtualenv: .venv
+main: webui.py

@@ -143,6 +143,15 @@ def _render_container_definitions(args: dict) -> str:
     if config.automation_workspace_base:
         environment.append({"name": "AUTOMATION_WORKSPACE_BASE", "value": config.automation_workspace_base})
 
+    # Opens CORS for the separate, static frontend (the `webui` stack's S3 +
+    # CloudFront origin) now that this instance's backend is split from the
+    # frontend bundle it used to serve inline -- see config.py's comment.
+    # OH_ALLOW_CORS_ORIGINS covers the main API; automation has its own,
+    # separately-configurable CORS setting.
+    if config.frontend_origin:
+        environment.append({"name": "OH_ALLOW_CORS_ORIGINS", "value": config.frontend_origin})
+        environment.append({"name": "AUTOMATION_CORS_ORIGINS", "value": config.frontend_origin})
+
     return json.dumps([{
         "name": f"{config.instance_name}-service",
         "image": image_uri,
