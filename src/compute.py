@@ -146,10 +146,17 @@ def _render_container_definitions(args: dict) -> str:
     # Opens CORS for the separate, static frontend (the `webui` stack's S3 +
     # CloudFront origin) now that this instance's backend is split from the
     # frontend bundle it used to serve inline -- see config.py's comment.
-    # OH_ALLOW_CORS_ORIGINS covers the main API; automation has its own,
-    # separately-configurable CORS setting.
+    # The two env vars use two different formats, not interchangeable:
+    # OH_ALLOW_CORS_ORIGINS is parsed by the agent-server SDK's EnvParser as
+    # a JSON array (a bare origin string here crashes agent-server on boot
+    # with a JSONDecodeError -- confirmed in practice); AUTOMATION_CORS_ORIGINS
+    # is a comma-separated string (see scripts/dev-with-automation.mjs's
+    # buildAutomationCorsOrigins in the openhands repo).
     if config.frontend_origin:
-        environment.append({"name": "OH_ALLOW_CORS_ORIGINS", "value": config.frontend_origin})
+        environment.append({
+            "name": "OH_ALLOW_CORS_ORIGINS",
+            "value": json.dumps([config.frontend_origin]),
+        })
         environment.append({"name": "AUTOMATION_CORS_ORIGINS", "value": config.frontend_origin})
 
     return json.dumps([{
