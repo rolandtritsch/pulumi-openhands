@@ -160,11 +160,28 @@ aws logs tail /ecs/<instance_name> --follow --region eu-west-1 --profile roland
 
 ### Tear down
 
+`webui` has no stateful data and no `protect`ed resources, so it tears down directly:
+
 ```bash
+cd webui
 AWS_PROFILE=roland pulumi destroy
 ```
 
-RDS is created with `skip_final_snapshot=False`, so `pulumi destroy` leaves a final snapshot (`<instance_name>-db-final`) behind — delete it manually in the RDS console once you're sure it's not needed. `webui`'s `pulumi destroy` has no such snapshot concern (no stateful data at all).
+`openhands` and `watchdog` protect their RDS instance and EFS filesystem by default (`protect=not allow_data_replacement`, see `src/database.py`/`src/storage.py`) — `pulumi destroy` fails on those resources until you opt in per stack:
+
+```bash
+pulumi stack select <openhands|watchdog>
+pulumi config set allow_data_replacement true
+AWS_PROFILE=roland pulumi destroy
+```
+
+RDS is created with `skip_final_snapshot=False`, so destroying `openhands`/`watchdog` leaves a final snapshot (`<instance_name>-db-final`) behind — it's not covered by `pulumi destroy` and keeps costing storage until removed:
+
+```bash
+aws rds delete-db-snapshot --db-snapshot-identifier <instance_name>-db-final --region eu-west-1 --profile roland
+```
+
+**Rebooting after a full teardown:** nothing beyond what's already in [Setup](#setup) and [Deploying a second, independent backend instance](#deploying-a-second-independent-backend-instance) is required — those sections stand up all three stacks from zero. Two things to check before you do: `image_tag` needs a currently-published tag (GHCR doesn't retain images forever, so re-verify the last one still resolves, or publish a fresh one), and `configure-llm` must be re-run for every backend instance since LLM profiles live in the instance's own Postgres and don't survive an RDS teardown.
 
 [Pulumi]: https://www.pulumi.com
 [OpenHands]: ../openhands
